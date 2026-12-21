@@ -6,7 +6,9 @@ const PERIODS = [["month", "This month"], ["year", "This year"], ["all", "All ti
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return iso(d); };
 
-export default function Dashboard({ user, transactions, categories, settings, onEdit, onDelete, onReceived, goHistory, oil, onOilDone, goOil }) {
+const fmtSize = (bytes) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GB` : `${(bytes / 1024 ** 2).toFixed(bytes < 10 * 1024 ** 2 ? 1 : 0)} MB`);
+
+export default function Dashboard({ user, transactions, categories, settings, onEdit, onDelete, onReceived, goHistory, storage, oil, onOilDone, goOil }) {
   const [period, setPeriod] = useState("month");
   const now = new Date();
   const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -156,6 +158,24 @@ export default function Dashboard({ user, transactions, categories, settings, on
           )}
         </div>
       </div>
+      {storage && storage.limit > 0 && <StorageBar storage={storage} />}
+    </div>
+  );
+}
+
+// Slim bar: how much of the database storage is used and how much is left
+function StorageBar({ storage }) {
+  const used = Math.max(0, storage.used);
+  const left = Math.max(0, storage.limit - used);
+  const pct = Math.min(100, (used / storage.limit) * 100);
+  const tone = pct >= 90 ? "full" : pct >= 75 ? "warn" : "";
+  return (
+    <div className={`storage-bar ${tone}`} title="Database storage on Vercel">
+      <div className="storage-text small">
+        <span><b>Storage</b> · {fmtSize(used)} used of {fmtSize(storage.limit)} ({pct < 1 ? pct.toFixed(1) : Math.round(pct)}%)</span>
+        <span className="muted">{fmtSize(left)} left</span>
+      </div>
+      <div className="storage-track"><div style={{ width: `${Math.max(pct, 1)}%` }} /></div>
     </div>
   );
 }

@@ -12,6 +12,9 @@ import Investment from "./Investment";
 import InstallApp from "./InstallApp";
 import Owed from "./Owed";
 import OilChange from "./OilChange";
+import Loans, { loanTotals } from "./Loans";
+import Summary from "./Summary";
+import { HINT_QS, MONTHS as MONTH_NAMES } from "../data";
 import { computePayback } from "../payback";
 import { oilStatus } from "../oil";
 import Security from "./Security";
@@ -22,9 +25,10 @@ import { buildDb } from "../dbfile";
 
 const SECTION_KEY = "st-open-sections";
 
-export default function Categories({ user, categories, transactions, assets, oilChanges, settings, onSettings, reload, onLogout, goGraphs, onEdit, onReceived, focus, onLockEnabled, onLockDisabled, onLockNow }) {
+export default function Categories({ user, categories, transactions, assets, oilChanges, loans = [], dark, settings, onSettings, reload, onLogout, goGraphs, onEdit, onReceived, focus, onLockEnabled, onLockDisabled, onLockNow }) {
   const [editCat, setEditCat] = useState(null); // {type} for new, category for edit
   const [pwOpen, setPwOpen] = useState(false);
+  const [hintOpen, setHintOpen] = useState(false);
   const [dbFile, setDbFile] = useState(null);
   const [pwPrompt, setPwPrompt] = useState(null); // { mode: "encrypt" } | { mode: "decrypt", file }
   const [lockTick, setLockTick] = useState(0);
@@ -134,6 +138,9 @@ export default function Categories({ user, categories, transactions, assets, oil
   const activeAssets = assets.filter((a) => a.status === "active");
   const pb = computePayback(transactions, assets, settings);
   const oil = oilStatus(oilChanges, settings.oilInterval);
+  const loanSum = loanTotals(loans);
+  const ymNow = todayISO().slice(0, 7);
+  const monthProfit = transactions.reduce((s, t) => (t.date.startsWith(ymNow) ? s + (t.type === "income" ? t.amount : -t.amount) : s), 0);
   const sec = (id) => ({ id, open: open.includes(id), onToggle: toggle });
 
   return (
@@ -141,6 +148,10 @@ export default function Categories({ user, categories, transactions, assets, oil
       <div className="page-head"><h2>More</h2></div>
 
       <div className="sections">
+        <Section {...sec("summary")} icon="chart" title="Business summary" summary={`${MONTH_NAMES[new Date().getMonth()]}: ${fmtC(monthProfit, settings)} net income so far`}>
+          <Summary transactions={transactions} settings={settings} dark={dark} />
+        </Section>
+
         <Section {...sec("categories")} icon="tag" title="Categories" summary={`${categories.length} categories`}>
           <div className="grid-2col">
             {["income", "expense"].map((type) => (
@@ -169,6 +180,12 @@ export default function Categories({ user, categories, transactions, assets, oil
           summary={owedList.length ? `${fmtC(owedTotal, settings)} not received · ${owedList.length} payment${owedList.length === 1 ? "" : "s"}` : "Nothing owed"}
           badge={owedList.length ? "amber" : null}>
           <Owed transactions={transactions} settings={settings} onReceived={onReceived} onEdit={onEdit} />
+        </Section>
+
+        <Section {...sec("loans")} icon="users" title="Employee loans"
+          summary={loans.length ? (loanSum.open ? `${fmtC(loanSum.left, settings)} still to be paid back · ${loanSum.open} open loan${loanSum.open === 1 ? "" : "s"}` : "All loans paid back") : "No loans yet"}
+          badge={loanSum.open ? "amber" : null}>
+          <Loans loans={loans} settings={settings} reload={reload} />
         </Section>
 
         <Section {...sec("equipment")} icon="box" title="Equipment & Assets"
@@ -226,8 +243,10 @@ export default function Categories({ user, categories, transactions, assets, oil
 
         <Section {...sec("account")} icon="key" title="Account" summary={user.email}>
           <p><b>{user.name}</b><br /><span className="muted">{user.email}</span></p>
+          <p className="muted small">You stay logged in on this device until you log out. If you ever forget your password, tap “Forgot password? Reset it” on the log in screen and answer your password reset question.</p>
           <div className="btn-col">
             <button className="btn ghost" onClick={() => setPwOpen(true)}><Icon name="key" size={18} /> Change password</button>
+            <button className="btn ghost" onClick={() => setHintOpen(true)}><Icon name="shield" size={18} /> Password reset question</button>
             <button className="btn danger-ghost" onClick={onLogout}><Icon name="logout" size={18} /> Log out</button>
           </div>
         </Section>
@@ -245,6 +264,7 @@ export default function Categories({ user, categories, transactions, assets, oil
 
       {editCat && <CatForm cat={editCat} onClose={() => setEditCat(null)} onDone={() => { setEditCat(null); reload(); }} />}
       {pwOpen && <PasswordForm onClose={() => setPwOpen(false)} />}
+      {hintOpen && <HintForm onClose={() => setHintOpen(false)} />}
       {dbFile && <DbImport file={dbFile} settings={settings} onClose={() => setDbFile(null)}
         onDone={async (msg) => { setDbFile(null); await reload(true); setImportTick((n) => n + 1); alert(msg); }} />}
       {pwPrompt && (
@@ -360,6 +380,55 @@ function PasswordForm({ onClose }) {
           <Inp label="New password" type="password" value={next} onChange={(e) => setNext(e.target.value)} required minLength={6} autoComplete="new-password" />
           {error && <div className="alert">{error}</div>}
           <button className="btn primary block">Change password</button>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+// Change the question used to reset a forgotten password
+function HintForm({ onClose }) {
+  const [current, setCurrent] = useState(null);
+  const [hintQ, setHintQ] = useState(HINT_QS[0]);
+  const [hintA, setHintA] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    api.get("/api/auth/question").then((r) => { setCurrent(r.question || ""); if (r.question) setHintQ(r.question); }).catch(() => setCurrent(""));
+  }, []);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError(""); setBusy(true);
+    try {
+      await api.put("/api/auth/question", { password, hintQ, hintA });
+      setDone(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const options = current && !HINT_QS.includes(current) ? [current, ...HINT_QS] : HINT_QS;
+
+  return (
+    <Modal title="Password reset question" onClose={onClose}>
+      {done ? (
+        <div className="stack">
+          <div className="note">Saved. Use this answer if you ever forget your password.</div>
+          <button className="btn primary block" onClick={onClose}>Done</button>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="stack">
+          <p className="muted small">If you forget your password, you can set a new one from the log in screen by answering this question. Pick an answer you will always remember.</p>
+          <Inp label="Question" value={hintQ} onChange={(e) => setHintQ(e.target.value)} options={options} />
+          <Inp label="Your answer" value={hintA} onChange={(e) => setHintA(e.target.value)} required />
+          <Inp label="Your password (to confirm)" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
+          {error && <div className="alert">{error}</div>}
+          <button className="btn primary block" disabled={busy}>{busy ? "Saving..." : "Save"}</button>
         </form>
       )}
     </Modal>
