@@ -1,3 +1,4 @@
+import ChartBox from "./ChartBox";
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, Legend } from "recharts";
 import { computePayback, monthLabel } from "../payback";
 import { fmtC, fmtCS, fmtD } from "../formatters";
@@ -44,7 +45,7 @@ export default function Payback({ transactions, assets, settings, dark }) {
             <span className="small"><b>{pctDone.toFixed(0)}%</b> recovered · {paybackText(p)}</span>
           </div>
 
-          <div className="chart">
+          <ChartBox>
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={p.data} margin={{ left: -10, right: 12, top: 10 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={grid} />
@@ -59,7 +60,7 @@ export default function Payback({ transactions, assets, settings, dark }) {
                 <Line type="monotone" dataKey="projected" name="Projected" stroke="#4F8EF7" strokeWidth={2} strokeDasharray="5 5" dot={false} connectNulls />
               </LineChart>
             </ResponsiveContainer>
-          </div>
+          </ChartBox>
           <p className="muted small">Projection uses your average monthly profit (revenue − expenses) since the start date.</p>
         </>
       )}

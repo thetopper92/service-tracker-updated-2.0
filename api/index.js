@@ -110,6 +110,24 @@ function ensureSchema() {
           secret TEXT NOT NULL,
           created_at TIMESTAMPTZ NOT NULL DEFAULT now()
         );
+        CREATE TABLE IF NOT EXISTS ft_loans (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES ft_users(id) ON DELETE CASCADE,
+          employee TEXT NOT NULL,
+          amount DOUBLE PRECISION NOT NULL,
+          date TEXT NOT NULL,
+          notes TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE TABLE IF NOT EXISTS ft_loan_payments (
+          id SERIAL PRIMARY KEY,
+          loan_id INTEGER NOT NULL REFERENCES ft_loans(id) ON DELETE CASCADE,
+          user_id INTEGER NOT NULL REFERENCES ft_users(id) ON DELETE CASCADE,
+          amount DOUBLE PRECISION NOT NULL,
+          date TEXT NOT NULL,
+          notes TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
         CREATE TABLE IF NOT EXISTS ft_assets (
           id SERIAL PRIMARY KEY,
           user_id INTEGER NOT NULL REFERENCES ft_users(id) ON DELETE CASCADE,
@@ -184,6 +202,10 @@ function cleanSettings(s = {}) {
 }
 const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, settings: cleanSettings(u.settings) });
 
+// Stay logged in until the user logs out: the login cookie lasts 400 days (the longest browsers allow)
+// and is renewed every day the app is opened, so it never runs out while the app is in use.
+const SESSION_DAYS = 400;
+
 // ---------- App ----------
 const app = express();
 app.set("trust proxy", 1);
@@ -192,7 +214,7 @@ app.use(
   cookieSession({
     name: "ft_session",
     keys: [SESSION_SECRET],
-    maxAge: 30 * 24 * 60 * 60 * 1000,
+    maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000,
     httpOnly: true,
     secure: isProd,
     sameSite: "lax",
@@ -215,6 +237,14 @@ app.use("/api", async (req, res, next) => {
     console.error("Database error:", err);
     res.status(500).json({ error: "Database not available. " + (err?.message || "") });
   }
+});
+
+app.use((req, res, next) => {
+  if (req.session?.uid) {
+    const day = new Date().toISOString().slice(0, 10);
+    if (req.session.seen !== day) req.session.seen = day; // changing the session re-sends the cookie with a fresh expiry
+  }
+  next();
 });
 
 const auth = (req, res, next) => {
@@ -304,6 +334,23 @@ app.put("/api/auth/password", auth, wrap(async (req, res) => {
   const next = String(req.body.next || "");
   if (next.length < 6) return res.status(400).json({ error: "New password must be at least 6 characters." });
   await q("UPDATE ft_users SET pass_hash = $1 WHERE id = $2", [hash(next), req.session.uid]);
+  res.json({ ok: true });
+}));
+
+app.get("/api/auth/question", auth, wrap(async (req, res) => {
+  const rows = await q("SELECT hint_q FROM ft_users WHERE id = $1", [req.session.uid]);
+  res.json({ question: rows[0]?.hint_q || "" });
+}));
+
+app.put("/api/auth/question", auth, wrap(async (req, res) => {
+  const rows = await q("SELECT * FROM ft_users WHERE id = $1", [req.session.uid]);
+  if (!rows[0] || !verify(String(req.body.password || ""), rows[0].pass_hash)) {
+    return res.status(401).json({ error: "Password is not correct." });
+  }
+  const hintQ = String(req.body.hintQ || "").trim().slice(0, 200);
+  const hintA = normAnswer(req.body.hintA);
+  if (!hintQ || !hintA) return res.status(400).json({ error: "Security question and answer are required." });
+  await q("UPDATE ft_users SET hint_q = $1, hint_a_hash = $2 WHERE id = $3", [hintQ, hash(hintA), req.session.uid]);
   res.json({ ok: true });
 }));
 
@@ -495,6 +542,72 @@ app.delete("/api/assets/:id", auth, wrap(async (req, res) => {
   if (asset.income_tx_id) await q("DELETE FROM ft_transactions WHERE id = $1 AND user_id = $2", [asset.income_tx_id, uid]);
   await q("DELETE FROM ft_assets WHERE id = $1", [asset.id]);
   res.json({ ok: true, removedTransactionId: asset.income_tx_id || null });
+}));
+
+// ----- Employee loans (money lent to staff and what they have paid back) -----
+function cleanLoan(b) {
+  const amount = Number(b.amount);
+  const employee = String(b.employee || "").trim().slice(0, 120);
+  if (!employee) return { error: "Employee name is required." };
+  if (!Number.isFinite(amount) || amount <= 0) return { error: "Amount must be greater than 0." };
+  if (!isDate(b.date)) return { error: "Date is required." };
+  return { employee, amount: Math.round(amount * 100) / 100, date: b.date, notes: String(b.notes || "").trim().slice(0, 500) };
+}
+function cleanLoanPayment(b) {
+  const amount = Number(b.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return { error: "Amount must be greater than 0." };
+  if (!isDate(b.date)) return { error: "Date is required." };
+  return { amount: Math.round(amount * 100) / 100, date: b.date, notes: String(b.notes || "").trim().slice(0, 300) };
+}
+async function listLoans(uid) {
+  const loans = await q("SELECT id, employee, amount, date, notes FROM ft_loans WHERE user_id = $1 ORDER BY date DESC, id DESC", [uid]);
+  const pays = await q("SELECT id, loan_id, amount, date, notes FROM ft_loan_payments WHERE user_id = $1 ORDER BY date DESC, id DESC", [uid]);
+  return loans.map((l) => ({ ...l, payments: pays.filter((p) => p.loan_id === l.id).map(({ loan_id, ...p }) => p) }));
+}
+const getLoan = async (id, uid) => (await q("SELECT id, amount FROM ft_loans WHERE id = $1 AND user_id = $2", [Number(id), uid]))[0];
+
+app.get("/api/loans", auth, wrap(async (req, res) => {
+  res.json(await listLoans(req.session.uid));
+}));
+app.post("/api/loans", auth, wrap(async (req, res) => {
+  const l = cleanLoan(req.body || {});
+  if (l.error) return res.status(400).json(l);
+  const rows = await q("INSERT INTO ft_loans (user_id, employee, amount, date, notes) VALUES ($1,$2,$3,$4,$5) RETURNING id, employee, amount, date, notes",
+    [req.session.uid, l.employee, l.amount, l.date, l.notes]);
+  res.json({ ...rows[0], payments: [] });
+}));
+app.put("/api/loans/:id", auth, wrap(async (req, res) => {
+  const l = cleanLoan(req.body || {});
+  if (l.error) return res.status(400).json(l);
+  const rows = await q("UPDATE ft_loans SET employee=$1, amount=$2, date=$3, notes=$4 WHERE id=$5 AND user_id=$6 RETURNING id",
+    [l.employee, l.amount, l.date, l.notes, Number(req.params.id), req.session.uid]);
+  if (!rows[0]) return res.status(404).json({ error: "Loan not found." });
+  res.json({ ok: true });
+}));
+app.delete("/api/loans/:id", auth, wrap(async (req, res) => {
+  await q("DELETE FROM ft_loans WHERE id = $1 AND user_id = $2", [Number(req.params.id), req.session.uid]);
+  res.json({ ok: true });
+}));
+app.post("/api/loans/:id/payments", auth, wrap(async (req, res) => {
+  const loan = await getLoan(req.params.id, req.session.uid);
+  if (!loan) return res.status(404).json({ error: "Loan not found." });
+  const p = cleanLoanPayment(req.body || {});
+  if (p.error) return res.status(400).json(p);
+  const rows = await q("INSERT INTO ft_loan_payments (loan_id, user_id, amount, date, notes) VALUES ($1,$2,$3,$4,$5) RETURNING id, amount, date, notes",
+    [loan.id, req.session.uid, p.amount, p.date, p.notes]);
+  res.json(rows[0]);
+}));
+app.put("/api/loans/:id/payments/:pid", auth, wrap(async (req, res) => {
+  const p = cleanLoanPayment(req.body || {});
+  if (p.error) return res.status(400).json(p);
+  const rows = await q("UPDATE ft_loan_payments SET amount=$1, date=$2, notes=$3 WHERE id=$4 AND loan_id=$5 AND user_id=$6 RETURNING id, amount, date, notes",
+    [p.amount, p.date, p.notes, Number(req.params.pid), Number(req.params.id), req.session.uid]);
+  if (!rows[0]) return res.status(404).json({ error: "Repayment not found." });
+  res.json(rows[0]);
+}));
+app.delete("/api/loans/:id/payments/:pid", auth, wrap(async (req, res) => {
+  await q("DELETE FROM ft_loan_payments WHERE id = $1 AND loan_id = $2 AND user_id = $3", [Number(req.params.pid), Number(req.params.id), req.session.uid]);
+  res.json({ ok: true });
 }));
 
 // ----- Bulk insert (fast: one query for many rows) -----
@@ -797,6 +910,14 @@ app.get("/api/cron/reminders", wrap(async (req, res) => {
   res.json({ ok: true, checked: users.length, notified });
 }));
 
+// ----- Storage used by the database (the Postgres database Vercel connects to) -----
+// The limit is the database plan's size: 512 MB on the free plan. Set STORAGE_LIMIT_MB in Vercel if your plan is bigger.
+const STORAGE_LIMIT_MB = Number(process.env.STORAGE_LIMIT_MB) > 0 ? Number(process.env.STORAGE_LIMIT_MB) : 512;
+app.get("/api/storage", auth, wrap(async (req, res) => {
+  const rows = await q("SELECT pg_database_size(current_database())::float8 AS used");
+  res.json({ used: rows[0].used, limit: STORAGE_LIMIT_MB * 1024 * 1024 });
+}));
+
 // ----- Backup / restore -----
 app.get("/api/backup", auth, wrap(async (req, res) => {
   const uid = req.session.uid;
@@ -805,11 +926,12 @@ app.get("/api/backup", auth, wrap(async (req, res) => {
   const transactions = await q("SELECT type, category, amount, date, description, unpaid FROM ft_transactions WHERE user_id = $1 ORDER BY date, id", [uid]);
   const oilChanges = await q("SELECT date, odometer, notes FROM ft_oil_changes WHERE user_id = $1 ORDER BY date, id", [uid]);
   const assets = await q("SELECT name, category, cost, purchase_date, notes, status, sale_price, end_date FROM ft_assets WHERE user_id = $1 ORDER BY id", [uid]);
-  res.json({ app: "ServiceTracker", version: 2, exportedAt: new Date().toISOString(), settings: cleanSettings(user?.settings), categories, transactions, assets, oilChanges });
+  const loans = (await listLoans(uid)).reverse().map(({ id, payments, ...l }) => ({ ...l, payments: payments.slice().reverse().map(({ id: pid, ...p }) => p) }));
+  res.json({ app: "ServiceTracker", version: 2, exportedAt: new Date().toISOString(), settings: cleanSettings(user?.settings), categories, transactions, assets, oilChanges, loans });
 }));
 
 app.post("/api/restore", auth, async (req, res) => {
-  const { categories, transactions, settings, assets, oilChanges } = req.body || {};
+  const { categories, transactions, settings, assets, oilChanges, loans } = req.body || {};
   if (!Array.isArray(categories) || !Array.isArray(transactions)) {
     return res.status(400).json({ error: "This is not a valid backup file." });
   }
@@ -848,6 +970,19 @@ app.post("/api/restore", auth, async (req, res) => {
       for (const o of oilChanges) {
         const c = cleanOil(o || {});
         if (!c.error) await client.query("INSERT INTO ft_oil_changes (user_id, date, odometer, notes) VALUES ($1,$2,$3,$4)", [uid, c.date, c.odometer, c.notes]);
+      }
+    }
+    // Employee loans are only replaced when the backup has them (older backups leave current loans alone)
+    if (Array.isArray(loans)) {
+      await client.query("DELETE FROM ft_loans WHERE user_id = $1", [uid]);
+      for (const raw of loans) {
+        const l = cleanLoan(raw || {});
+        if (l.error) continue;
+        const { rows: [row] } = await client.query("INSERT INTO ft_loans (user_id, employee, amount, date, notes) VALUES ($1,$2,$3,$4,$5) RETURNING id", [uid, l.employee, l.amount, l.date, l.notes]);
+        for (const rp of Array.isArray(raw.payments) ? raw.payments : []) {
+          const p = cleanLoanPayment(rp || {});
+          if (!p.error) await client.query("INSERT INTO ft_loan_payments (loan_id, user_id, amount, date, notes) VALUES ($1,$2,$3,$4,$5)", [row.id, uid, p.amount, p.date, p.notes]);
+        }
       }
     }
     if (settings) await client.query("UPDATE ft_users SET settings = $1 WHERE id = $2", [JSON.stringify(cleanSettings(settings)), uid]);

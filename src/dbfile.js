@@ -225,7 +225,18 @@ export function readOwnBackup(db) {
     transactions: get("transactions").map((t) => ({ ...t, unpaid: !!t.unpaid })),
     assets: get("assets"),
     oilChanges: get("oil_changes"),
+    ...(hasTable(db, "loans") ? { loans: readLoans(get("loans"), get("loan_payments")) } : {}),
   };
+}
+
+function hasTable(db, name) {
+  try { return rows(db, "SELECT name FROM sqlite_master WHERE type = 'table'").some((r) => r.name === name); } catch { return false; }
+}
+function readLoans(loans, payments) {
+  return loans.map((l) => ({
+    employee: l.employee, amount: l.amount, date: l.date, notes: l.notes || "",
+    payments: payments.filter((p) => p.loan_no === l.no).map((p) => ({ amount: p.amount, date: p.date, notes: p.notes || "" })),
+  }));
 }
 
 // The old "Track Pro" finance.db (transactions + categories with ids)
@@ -253,6 +264,8 @@ export async function buildDb(backup) {
     CREATE TABLE transactions (type TEXT, category TEXT, amount REAL, date TEXT, description TEXT, unpaid INTEGER);
     CREATE TABLE assets (name TEXT, category TEXT, cost REAL, purchase_date TEXT, notes TEXT, status TEXT, sale_price REAL, end_date TEXT);
     CREATE TABLE oil_changes (date TEXT, odometer TEXT, notes TEXT);
+    CREATE TABLE loans (no INTEGER, employee TEXT, amount REAL, date TEXT, notes TEXT);
+    CREATE TABLE loan_payments (loan_no INTEGER, amount REAL, date TEXT, notes TEXT);
   `);
   const ins = (sql, list, f) => { const st = db.prepare(sql); list.forEach((x) => st.run(f(x))); st.free(); };
   ins("INSERT INTO st_meta VALUES (?, ?)", [["app", "ServiceTracker"], ["version", "2"], ["exportedAt", new Date().toISOString()]], (x) => x);
@@ -261,6 +274,9 @@ export async function buildDb(backup) {
   ins("INSERT INTO transactions VALUES (?,?,?,?,?,?)", backup.transactions || [], (t) => [t.type, t.category, t.amount, t.date, t.description || "", t.unpaid ? 1 : 0]);
   ins("INSERT INTO assets VALUES (?,?,?,?,?,?,?,?)", backup.assets || [], (a) => [a.name, a.category || "", a.cost, a.purchase_date, a.notes || "", a.status, a.sale_price ?? null, a.end_date ?? null]);
   ins("INSERT INTO oil_changes VALUES (?,?,?)", backup.oilChanges || [], (o) => [o.date, o.odometer || "", o.notes || ""]);
+  const loans = (backup.loans || []).map((l, i) => ({ ...l, no: i + 1 }));
+  ins("INSERT INTO loans VALUES (?,?,?,?,?)", loans, (l) => [l.no, l.employee, l.amount, l.date, l.notes || ""]);
+  ins("INSERT INTO loan_payments VALUES (?,?,?,?)", loans.flatMap((l) => (l.payments || []).map((p) => ({ ...p, no: l.no }))), (p) => [p.no, p.amount, p.date, p.notes || ""]);
   const bytes = db.export();
   db.close();
   return bytes;

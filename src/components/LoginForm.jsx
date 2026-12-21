@@ -29,7 +29,7 @@ export default function LoginForm({ onAuth, go }) {
       {error && <div className="alert">{error}</div>}
       <button className="btn primary block" disabled={busy}>{busy ? "Logging in..." : "Log in"}</button>
       <div className="auth-links">
-        <button type="button" className="link" onClick={() => go("forgot")}>Forgot password?</button>
+        <button type="button" className="link" onClick={() => go("forgot")}>Forgot password? Reset it</button>
         <button type="button" className="link" onClick={() => go("signup")}>Create account</button>
       </div>
     </form>

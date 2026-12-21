@@ -52,24 +52,41 @@ export default function OilChange({ oilChanges, settings, reload, goSettings }) 
       <Reminders />
 
       {st.has && (
-        <ul className="oil-list">
-          {st.sorted.map((c, i) => {
-            const prev = st.sorted[i + 1];
-            return (
-              <li key={c.id}>
-                <div className="grow">
-                  <b>{fmtD(c.date, settings)}</b>
-                  <span className="muted small">
-                    {prev ? `${daysBetween(prev.date, c.date)} days after previous` : "First record"}
-                    {c.odometer ? ` · ${c.odometer} km` : ""}{c.notes ? ` · ${c.notes}` : ""}
-                  </span>
-                </div>
-                <button className="icon-btn" onClick={() => setForm(c)} aria-label="Edit"><Icon name="edit" size={17} /></button>
-                <button className="icon-btn danger" onClick={() => remove(c)} aria-label="Delete"><Icon name="trash" size={17} /></button>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="oil-history">
+          <div className="panel-head">
+            <h3>Complete oil change history</h3>
+            <span className="muted small">{st.count} oil change{st.count === 1 ? "" : "s"}</span>
+          </div>
+          <div className="kv-grid">
+            <div className="kv"><span className="muted small">Total oil changes</span><b>{st.count}</b></div>
+            <div className="kv"><span className="muted small">First recorded</span><b>{fmtD(st.sorted[st.sorted.length - 1].date, settings)}</b></div>
+            <div className="kv"><span className="muted small">Average gap</span><b>{st.avg ? `${st.avg} days` : "—"}</b></div>
+          </div>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>#</th><th>Date</th><th>Days since previous</th><th>Odometer</th><th>Notes</th><th /></tr></thead>
+              <tbody>
+                {st.sorted.map((c, i) => {
+                  const prev = st.sorted[i + 1];
+                  const km = prev && Number(c.odometer) > 0 && Number(prev.odometer) > 0 ? Number(c.odometer) - Number(prev.odometer) : null;
+                  return (
+                    <tr key={c.id}>
+                      <td className="muted">{st.count - i}</td>
+                      <td><b>{fmtD(c.date, settings)}</b>{i === 0 && <span className="pill active oil-latest">Latest</span>}</td>
+                      <td>{prev ? `${daysBetween(prev.date, c.date)} days` : <span className="muted">First record</span>}</td>
+                      <td>{c.odometer ? `${c.odometer} km` : <span className="muted">—</span>}{km !== null && km > 0 ? <span className="muted small"> (+{km} km)</span> : null}</td>
+                      <td className="oil-notes">{c.notes || <span className="muted">—</span>}</td>
+                      <td className="oil-row-actions">
+                        <button className="icon-btn" onClick={() => setForm(c)} aria-label="Edit"><Icon name="edit" size={17} /></button>
+                        <button className="icon-btn danger" onClick={() => remove(c)} aria-label="Delete"><Icon name="trash" size={17} /></button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
 
       {form && <OilForm rec={form} onClose={() => setForm(null)} onDone={async () => { setForm(null); await reload(); }} />}
