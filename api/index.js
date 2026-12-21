@@ -911,8 +911,8 @@ app.get("/api/cron/reminders", wrap(async (req, res) => {
 }));
 
 // ----- Storage used by the database (the Postgres database Vercel connects to) -----
-// The limit is the database plan's size: 512 MB on the free plan. Set STORAGE_LIMIT_MB in Vercel if your plan is bigger.
-const STORAGE_LIMIT_MB = Number(process.env.STORAGE_LIMIT_MB) > 0 ? Number(process.env.STORAGE_LIMIT_MB) : 512;
+// The limit is the database plan's size: 1 GB (1024 MB) on the free plan. Set STORAGE_LIMIT_MB in Vercel if your plan is bigger.
+const STORAGE_LIMIT_MB = Number(process.env.STORAGE_LIMIT_MB) > 0 ? Number(process.env.STORAGE_LIMIT_MB) : 1024;
 app.get("/api/storage", auth, wrap(async (req, res) => {
   const rows = await q("SELECT pg_database_size(current_database())::float8 AS used");
   res.json({ used: rows[0].used, limit: STORAGE_LIMIT_MB * 1024 * 1024 });
