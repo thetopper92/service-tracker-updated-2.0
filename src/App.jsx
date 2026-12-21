@@ -30,6 +30,8 @@ export default function App() {
   const [categories, setCategories] = useState([]);
   const [assets, setAssets] = useState([]);
   const [oilChanges, setOilChanges] = useState([]);
+  const [loans, setLoans] = useState([]);
+  const [storage, setStorage] = useState(null); // { used, limit } in bytes
   const [moreFocus, setMoreFocus] = useState(null); // { id } section to open in More
   const [queue, setQueueState] = useState([]);
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
@@ -68,15 +70,17 @@ export default function App() {
 
   const fetchAll = useCallback(async () => {
     const uid = uidRef.current;
-    const [tx, cats, as, oil] = await Promise.all([
-      api.get("/api/transactions"), api.get("/api/categories"), api.get("/api/assets"), api.get("/api/oil"),
+    const [tx, cats, as, oil, ln] = await Promise.all([
+      api.get("/api/transactions"), api.get("/api/categories"), api.get("/api/assets"), api.get("/api/oil"), api.get("/api/loans"),
     ]);
     if (uid !== uidRef.current) return; // logged out meanwhile
     setServerTx(tx);
     setCategories(cats);
     setAssets(as);
     setOilChanges(oil);
-    local.set(uid, "data", { transactions: tx, categories: cats, assets: as, oil, savedAt: Date.now() });
+    setLoans(ln);
+    api.get("/api/storage").then((st) => { if (uid === uidRef.current) setStorage(st); }).catch(() => {});
+    local.set(uid, "data", { transactions: tx, categories: cats, assets: as, oil, loans: ln, savedAt: Date.now() });
   }, []);
 
   const endSession = useCallback((keepLocal) => {
@@ -89,6 +93,8 @@ export default function App() {
     setCategories([]);
     setAssets([]);
     setOilChanges([]);
+    setLoans([]);
+    setStorage(null);
   }, []);
 
   // Send offline changes to the server, then pull the latest data (also picks up changes from other phones)
@@ -140,6 +146,7 @@ export default function App() {
       setCategories(cached.categories || []);
       setAssets(cached.assets || []);
       setOilChanges(cached.oil || []);
+      setLoans(cached.loans || []);
     }
     if (!offline) sync();
   }, [sync]);
@@ -178,7 +185,7 @@ export default function App() {
   const persistLocal = async () => {
     const uid = uidRef.current;
     const st = stateRef.current;
-    await local.set(uid, "data", { transactions: st.serverTx, categories: st.categories, assets: st.assets, oil: st.oilChanges, savedAt: Date.now() });
+    await local.set(uid, "data", { transactions: st.serverTx, categories: st.categories, assets: st.assets, oil: st.oilChanges, loans: st.loans, savedAt: Date.now() });
     await local.set(uid, "queue", queueRef.current);
   };
   const onLockEnabled = async (dek) => { setLocalCrypto(dek, true); await persistLocal(); };
@@ -348,10 +355,10 @@ export default function App() {
     await sync();
   };
 
-  stateRef.current = { serverTx, categories, assets, oilChanges };
+  stateRef.current = { serverTx, categories, assets, oilChanges, loans };
 
   if (loading) {
-    return <div className="splash"><div className="brand-logo spin"><Icon name="wallet" size={28} /></div></div>;
+    return <div className="splash"><div className="brand-logo spin"><Icon name="car" size={28} /></div></div>;
   }
 
   if (user && locked) {
@@ -380,7 +387,7 @@ export default function App() {
     );
   }
 
-  const common = { user, transactions, categories, assets, oilChanges, settings, dark, online };
+  const common = { user, transactions, categories, assets, oilChanges, loans, settings, dark, online };
   const openAdd = (type) => { setFabOpen(false); setTxModal({ type }); };
   const status = <SyncStatus online={online} syncing={syncing} pending={queue.length} onClick={() => sync()} />;
 
@@ -388,7 +395,7 @@ export default function App() {
     <div className="app">
       <aside className="sidebar">
         <div className="side-brand">
-          <div className="brand-logo sm"><Icon name="wallet" size={20} /></div>
+          <div className="brand-logo sm"><Icon name="car" size={20} /></div>
           <b>Service Tracker <span>2.0</span></b>
         </div>
         <nav>
@@ -407,7 +414,7 @@ export default function App() {
 
       <header className="topbar">
         <div className="side-brand">
-          <div className="brand-logo sm"><Icon name="wallet" size={18} /></div>
+          <div className="brand-logo sm"><Icon name="car" size={18} /></div>
           <b>Service Tracker <span>2.0</span></b>
         </div>
         <div className="topbar-right">
@@ -420,7 +427,7 @@ export default function App() {
         {error && <div className="alert">{error} <button className="link" onClick={() => sync()}>Retry</button></div>}
         {notice && <div className="alert">{notice} <button className="link" onClick={() => setNotice("")}>Dismiss</button></div>}
         {tab === "dashboard" && <Dashboard {...common} onEdit={(tx) => setTxModal({ tx })} onDelete={deleteTx} onReceived={markReceived}
-          goHistory={() => setTab("transactions")} oil={oil} onOilDone={oilDoneToday} goOil={() => goMore("oil")} />}
+          goHistory={() => setTab("transactions")} storage={storage} oil={oil} onOilDone={oilDoneToday} goOil={() => goMore("oil")} />}
         {tab === "graphs" && <Graphs {...common} />}
         {tab === "growth" && <Growth {...common} />}
         {tab === "transactions" && <Transactions {...common} onEdit={(tx) => setTxModal({ tx })} onDelete={deleteTx} onReceived={markReceived} />}

@@ -424,3 +424,67 @@ textarea.input { resize: vertical; }
   .page-head .seg.small { width: 100%; }
   .page-head .seg.small button { padding: 7px 4px; font-size: .8rem; }
 }
+
+/* ---------- Split payment ---------- */
+.pay-seg { display: flex; width: 100%; }
+.pay-seg button { padding: 9px 6px; font-size: .86rem; white-space: normal; line-height: 1.15; }
+.split-box { margin-top: 10px; padding: 12px; border: 1px solid var(--amber); background: rgba(247, 183, 49, .1); border-radius: 14px; display: flex; flex-direction: column; gap: 8px; }
+
+/* ---------- Employee loans ---------- */
+.loan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.loan { border: 1px solid var(--border); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.loan-top { display: flex; align-items: center; gap: 8px; }
+.loan-top .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; cursor: pointer; }
+.loan-top .pill { margin-left: 6px; vertical-align: middle; }
+.loan-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.loan-none { padding: 6px 0; }
+.loan-emps { margin-bottom: 12px; }
+
+/* ---------- Oil change history ---------- */
+.oil-history { margin-top: 6px; }
+.oil-history .table td { vertical-align: middle; }
+.oil-latest { margin-left: 8px; }
+.oil-notes { white-space: normal; min-width: 120px; }
+.oil-row-actions { text-align: right; white-space: nowrap; }
+
+/* ---------- Year comparisons ---------- */
+.chart-scroll { overflow-x: auto; margin: 0 -4px; }
+.chart-scroll .chart { min-width: 640px; }
+.panel-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.easy-line { font-size: 1.02rem; line-height: 1.45; margin: 0 0 12px; }
+.easy-line b { font-weight: 800; }
+.cmp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+
+/* ---------- Business summary ---------- */
+.sum-head { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 12px 0; text-align: center; }
+.sum-compare { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-bottom: 12px; }
+.sum-block { border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; }
+.sum-block-title { font-size: .9rem; color: var(--muted); padding-bottom: 6px; }
+.sum-block-title b { color: var(--text); }
+.sum-row { grid-template-columns: 96px 1fr auto; }
+.sum-sub { margin-top: 6px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.date-range.in-panel { margin-bottom: 8px; display: flex; flex-direction: column; gap: 10px; }
+.date-range.in-panel .easy-line { margin: 0; }
+
+/* ---------- Storage bar (Home) ---------- */
+.storage-bar { margin-top: 4px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+.storage-text { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.storage-track { height: 6px; background: var(--soft); border-radius: 99px; overflow: hidden; }
+.storage-track div { height: 100%; background: var(--blue); border-radius: 99px; }
+.storage-bar.warn .storage-track div { background: var(--amber); }
+.storage-bar.full .storage-track div { background: var(--red); }
+
+/* ---------- Charts: landscape view + plain sentence ---------- */
+.chart-box { position: relative; }
+.chart-expand { display: flex; align-items: center; gap: 5px; margin: 0 0 4px auto; border: 1px solid var(--border); background: var(--card); color: var(--muted); border-radius: 99px; padding: 4px 10px; font-size: .78rem; font-weight: 600; }
+.chart-placeholder { display: grid; place-items: center; color: var(--muted); font-size: .9rem; }
+.glance { margin: 0 0 10px; }
+.chart-full { position: fixed; inset: 0; z-index: 300; background: var(--bg); }
+.chart-full-inner { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 10px 14px 14px; }
+.chart-full-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 8px; }
+.chart-full-head b { font-size: 1rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-full-body { flex: 1; min-height: 0; }
+/* phone held upright and the screen itself could not be turned: turn the chart sideways instead */
+.chart-full.rotate .chart-full-inner { inset: auto; top: 0; left: 100vw; width: 100vh; height: 100vw; width: 100dvh; transform: rotate(90deg); transform-origin: top left; }
+.chart-full.rotate .recharts-wrapper { pointer-events: none; }

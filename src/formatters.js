@@ -39,3 +39,14 @@ export const todayISO = () => {
 };
 
 export const pct = (n) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
+
+// Short plain number for labels drawn on charts (no currency sign): 950, 12.5K, 1.2M
+export function fmtN(n) {
+  const v = Number(n) || 0;
+  const abs = Math.abs(v);
+  const sign = v < 0 ? "-" : "";
+  const trim = (x) => x.toFixed(1).replace(/\.0$/, "");
+  if (abs >= 1e6) return sign + trim(abs / 1e6) + "M";
+  if (abs >= 1e4) return sign + trim(abs / 1e3) + "K";
+  return sign + Math.round(abs).toLocaleString("en-US");
+}
